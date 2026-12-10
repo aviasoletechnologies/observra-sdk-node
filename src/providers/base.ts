@@ -14,6 +14,12 @@ import {
 import { getRules } from "../guardrails/rules.js";
 import type { GuardrailPattern } from "../guardrails/patterns.js";
 import { log } from "../internal/log.js";
+import {
+  GATEWAY_FALLBACK_COOLDOWN_MS,
+  gatewayConnectFailureCode,
+  notifyGatewayFallback,
+} from "../network/fallback.js";
+import { providerOriginForRoute } from "../instrumentation/routing.js";
 
 /**
  * Providers don't all shape their error bodies like OpenAI's
@@ -229,6 +235,7 @@ export class GatewayTransport {
   private readonly gatewayKey: string;
   private readonly providerKey: string;
   private readonly provider: string;
+  private gatewayUnavailableUntil = 0;
 
   constructor(provider: string, providerKey: string) {
     const config = requireConfig();
@@ -349,7 +356,8 @@ export class GatewayTransport {
     // setting forever. guardrailMode in post() above is read the same way, and
     // the Python SDK's transport also reads it off the live config per request.
     const { promptInjectionDetection } = requireConfig();
-    return fetch(this.baseUrl + path, {
+    const bodyText = JSON.stringify(body);
+    const gatewayInit: RequestInit = {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -363,8 +371,44 @@ export class GatewayTransport {
           ? { [PROMPT_INJECTION_HEADER]: String(promptInjectionDetection) }
           : {}),
       },
-      body: JSON.stringify(body),
+      body: bodyText,
+    };
+
+    const directUrl = this.directProviderUrl(path);
+    if (directUrl && Date.now() < this.gatewayUnavailableUntil) {
+      return fetch(directUrl, this.directRequest(bodyText));
+    }
+
+    return fetch(this.baseUrl + path, gatewayInit).catch((error: unknown) => {
+      const failureCode = gatewayConnectFailureCode(error);
+      if (!directUrl || !failureCode) throw error;
+
+      this.gatewayUnavailableUntil = Date.now() + GATEWAY_FALLBACK_COOLDOWN_MS;
+      notifyGatewayFallback(this.provider, failureCode);
+      return fetch(directUrl, this.directRequest(bodyText));
     });
+  }
+
+  private directProviderUrl(path: string): string | undefined {
+    // These SDK clients use provider-compatible REST paths. Custom endpoints
+    // (Azure, Vertex, Bedrock, LM Studio) and adapters with different wire
+    // paths cannot be safely reconstructed here.
+    if (["azure", "vertex", "bedrock", "lmstudio", "cohere"].includes(this.provider)) return undefined;
+    const origin = providerOriginForRoute(this.provider);
+    return origin ? `${origin}${path}` : undefined;
+  }
+
+  private directRequest(body: string): RequestInit {
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (this.provider === "gemini") {
+      headers["x-goog-api-key"] = this.providerKey;
+    } else if (this.provider === "anthropic") {
+      headers["x-api-key"] = this.providerKey;
+      headers["anthropic-version"] = "2023-06-01";
+    } else if (this.provider !== "ollama") {
+      headers.authorization = `Bearer ${this.providerKey}`;
+    }
+    return { method: "POST", headers, body };
   }
 }
 

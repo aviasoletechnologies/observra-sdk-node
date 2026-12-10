@@ -7,12 +7,17 @@ describe("config: validation", () => {
     expect(() => configure({ gatewayUrl: "http://localhost:8787", gatewayKey: "obs_test" })).toThrow(/plaintext http/);
   });
 
-  it("allows plaintext http:// when insecure: true is passed explicitly", () => {
+  it("allows a local plaintext http:// URL when insecure: true is passed explicitly", () => {
     expect(() => configure({ gatewayUrl: "http://localhost:8787", gatewayKey: "obs_test", insecure: true })).not.toThrow();
   });
 
-  it("allows https:// with no escape hatch needed", () => {
-    expect(() => configure({ gatewayUrl: "https://gateway.observra.in", gatewayKey: "obs_test" })).not.toThrow();
+  it("allows a custom remote http:// URL only when insecure: true is explicit", () => {
+    expect(() => configure({ gatewayUrl: "http://gateway.example.com", gatewayKey: "obs_test" })).toThrow(/plaintext http/);
+    expect(() => configure({ gatewayUrl: "http://gateway.example.com", gatewayKey: "obs_test", insecure: true })).not.toThrow();
+  });
+
+  it("allows custom https:// gateway URLs with no escape hatch needed", () => {
+    expect(() => configure({ gatewayUrl: "https://gateway.example.com", gatewayKey: "obs_test" })).not.toThrow();
   });
 
   it("defaults to the hosted gateway when no URL is given", () => {
