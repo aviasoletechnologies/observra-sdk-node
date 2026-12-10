@@ -5,8 +5,14 @@ import { OBSERVRA_INTERNAL_PREFIX } from "../tracing/exporter.js";
 import { ATTR } from "../tracing/conventions.js";
 import { log } from "../internal/log.js";
 import { rewriteToGateway } from "./routing.js";
+import {
+  GATEWAY_FALLBACK_COOLDOWN_MS,
+  gatewayConnectFailureCode,
+  notifyGatewayFallback,
+} from "../network/fallback.js";
 
 let patched = false;
+const gatewayUnavailableUntil = new Map<string, number>();
 
 /**
  * Three jobs, all driven by the same fact: every JS provider SDK and agent
@@ -57,7 +63,9 @@ export function instrumentFetch(): void {
 
     if (!route.needsSpan) {
       const call = finalizeCall(route, input, init);
-      return call ? originalFetch(call.input, call.init) : originalFetch(input, init);
+      return call
+        ? fetchWithFallback(originalFetch, route, input, init, call)
+        : originalFetch(input, init);
     }
 
     // startActiveSpan, so the span is the active one while finalizeCall runs -
@@ -76,7 +84,9 @@ export function instrumentFetch(): void {
           const model = modelFromBody(call?.init.body ?? init?.body);
           if (model) safeSet(span, ATTR.LLM_MODEL_NAME, model);
 
-          const response = call ? await originalFetch(call.input, call.init) : await originalFetch(input, init);
+          const response = call
+            ? await fetchWithFallback(originalFetch, route, input, init, call, span)
+            : await originalFetch(input, init);
 
           // Token counts are deliberately not read here: getting them means
           // consuming or cloning the response body, which would buffer a
@@ -105,7 +115,58 @@ export function instrumentFetch(): void {
   };
 }
 
-function safeSet(span: Span, key: string, value: string | number): void {
+async function fetchWithFallback(
+  originalFetch: typeof fetch,
+  route: RoutePlan,
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+  gatewayCall: PatchedCall,
+  span?: Span,
+): Promise<Response> {
+  if (!route.rerouted) return originalFetch(gatewayCall.input, gatewayCall.init);
+
+  const cooldownKey = `${route.config.gatewayUrl}/${route.provider}`;
+  const directCall = replayableCall(input, init);
+  const unavailableUntil = gatewayUnavailableUntil.get(cooldownKey) ?? 0;
+
+  if (directCall && Date.now() < unavailableUntil) {
+    safeSet(span, "observra.gateway_fallback", "true");
+    return originalFetch(directCall.input, directCall.init);
+  }
+
+  try {
+    const response = await originalFetch(gatewayCall.input, gatewayCall.init);
+    gatewayUnavailableUntil.delete(cooldownKey);
+    return response;
+  } catch (error) {
+    const failureCode = gatewayConnectFailureCode(error);
+    if (!directCall || !failureCode) throw error;
+
+    gatewayUnavailableUntil.set(cooldownKey, Date.now() + GATEWAY_FALLBACK_COOLDOWN_MS);
+    safeSet(span, "observra.gateway_fallback", "true");
+    notifyGatewayFallback(route.provider, failureCode);
+    return originalFetch(directCall.input, directCall.init);
+  }
+}
+
+/** Preserve a second, untouched request for the one safe retry case. */
+function replayableCall(input: RequestInfo | URL, init?: RequestInit): PatchedCall | null {
+  if (typeof ReadableStream !== "undefined" && init?.body instanceof ReadableStream) return null;
+  if (typeof input === "object" && "url" in input) {
+    try {
+      return { input: input.clone(), init: init ?? {} };
+    } catch {
+      return null;
+    }
+  }
+
+  const body = init?.body;
+  if (typeof ReadableStream !== "undefined" && body instanceof ReadableStream) return null;
+  return { input, init: init ?? {} };
+}
+
+function safeSet(span: Span | undefined, key: string, value: string | number): void {
+  if (!span) return;
   try {
     span.setAttribute(key, value);
   } catch {

@@ -21,6 +21,7 @@ const PROVIDER_ORIGINS: Record<string, string> = {
   "https://api.x.ai": "xai",
   "https://api.mistral.ai": "mistral",
   "https://api.cohere.com": "cohere",
+  "https://integrate.api.nvidia.com": "nim",
   "https://router.huggingface.co": "huggingface",
   "https://openrouter.ai": "openrouter",
   "https://api.tokenrouter.com": "tokenrouter",
@@ -43,6 +44,11 @@ export interface RewrittenRequest {
   /** Gateway route segment the origin mapped to ("groq", "openai", ...) -
    * used to name the span the fetch patch opens for native-SDK calls. */
   provider: string;
+}
+
+/** Returns the matching provider origin, preferring the most specific prefix. */
+export function providerOriginForRoute(provider: string): string | undefined {
+  return Object.entries(PROVIDER_ORIGINS).find(([, segment]) => segment === provider)?.[0];
 }
 
 /** Returns null when the URL isn't a known provider origin - caller passes through untouched. */

@@ -97,6 +97,25 @@ Available: `OpenAI`, `Anthropic`, `Gemini`, `Groq`, `Azure`, `Ollama`,
 These return the provider's raw response typed as `unknown`, so you cast it
 yourself. If you want your provider SDK's own types, use option 1.
 
+## Gateway connection fallback
+
+If the gateway connection is refused, DNS cannot resolve, or the connection
+times out before it is established, the SDK retries that request directly with
+the provider's original URL and credentials. While the gateway is unreachable,
+it bypasses the gateway for 10 seconds before trying it again. Native SDKs and
+frameworks must keep their normal provider URL configured so the SDK retains a
+safe direct-fallback target. Do not point a framework's `baseURL` directly at
+the Observra gateway if you need fallback. Observra's own clients support
+fallback only where their built-in provider endpoint and request path are known.
+
+The SDK does not retry gateway HTTP errors, provider errors, or ambiguous
+timeouts after a connection may have been established. This avoids accidentally
+sending a request twice. Direct fallback requests bypass Observra's gateway
+monitoring and send the provider credential directly to that provider. The SDK
+prints a concise fallback notice to the console when this happens, including
+the provider and safe connection error code but never credentials. No debug
+environment variable is required.
+
 ## Streaming
 
 ```ts
@@ -149,8 +168,8 @@ try {
 ```
 
 Telemetry never does this — a tracing or guardrail-internal failure is
-swallowed and logged, never surfaced as a failed LLM call. Set
-`NODE_DEBUG=observra` to see those internal logs.
+swallowed and never surfaced as a failed LLM call. Internal diagnostics stay
+silent; gateway fallback uses the explicit console notice described above.
 
 ## Configuration
 
