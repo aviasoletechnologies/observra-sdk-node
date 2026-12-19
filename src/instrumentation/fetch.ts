@@ -239,6 +239,9 @@ function planRequest(input: RequestInfo | URL, init?: RequestInit): RoutePlan | 
   );
   const finalUrl = rewritten?.url ?? url;
   const gatewayBound = finalUrl.startsWith(config.gatewayUrl);
+  if (rewritten) {
+    log("routing %s provider request: %s -> %s", rewritten.provider, safeUrl(url), safeUrl(finalUrl));
+  }
 
   // Only open a span when nothing else is already tracing this call, which
   // shows up two different ways:
@@ -260,6 +263,16 @@ function planRequest(input: RequestInfo | URL, init?: RequestInit): RoutePlan | 
     provider: rewritten?.provider ?? "gateway",
     needsSpan: gatewayBound && !alreadyTraced,
   };
+}
+
+/** Routing logs must never expose query-string credentials. */
+function safeUrl(value: string): string {
+  try {
+    const url = new URL(value);
+    return `${url.origin}${url.pathname}`;
+  } catch {
+    return value.split("?")[0];
+  }
 }
 
 /** Applies routing + trace context. Called inside the active span (when one

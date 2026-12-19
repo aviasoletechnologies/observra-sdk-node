@@ -1,6 +1,6 @@
 {
   "name": "observra-sdk-node",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Observra SDK - route your LLM calls through the Observra gateway for tokens, latency, cost and error observability",
   "license": "MIT",
   "author": "Aviasole Technologies",
@@ -48,6 +48,7 @@
     "@opentelemetry/api": "^1.9.1",
     "@google/adk": "^1.5.0",
     "@google/genai": "^2.15.0",
+    "@modelcontextprotocol/sdk": "^1.30.0",
     "@langchain/core": "^1.2.4",
     "@langchain/openai": "^1.5.5",
     "@mistralai/mistralai": "^2.5.0",

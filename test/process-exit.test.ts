@@ -47,7 +47,6 @@ const srv = http.createServer((req, res) => {
 await new Promise((r) => srv.listen(0, r));
 const url = "http://127.0.0.1:" + srv.address().port;
 observra.configure({ gatewayUrl: url, gatewayKey: "gk_test", insecure: true });
-await observra.instrument();
 await new observra.OpenAI({ apiKey: "sk-test" }).chat.completions.create({
   model: "gpt-4o-mini", messages: [{ role: "user", content: "hi" }],
 });
@@ -56,9 +55,10 @@ await new observra.OpenAI({ apiKey: "sk-test" }).chat.completions.create({
 describe("process.exit() after an instrumented request", () => {
   it("exits cleanly when shutdown() is awaited first", async () => {
     // Repeated because the crash is a race - a single clean run proves little.
-    for (let i = 0; i < 5; i++) {
-      expect(await exitCodeOf(`${harness}\nawait observra.shutdown();\nprocess.exit(0);`)).toBe(0);
-    }
+    const codes = await Promise.all(
+      Array.from({ length: 5 }, () => exitCodeOf(`${harness}\nawait observra.shutdown();\nprocess.exit(0);`)),
+    );
+    expect(codes).toEqual([0, 0, 0, 0, 0]);
   });
 
   it("shutdown() is safe to call twice and without configure()", async () => {
