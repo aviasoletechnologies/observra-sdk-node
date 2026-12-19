@@ -3,6 +3,9 @@ import { log } from "../internal/log.js";
 import { requireConfig } from "../config.js";
 import { primeRules } from "../guardrails/rules.js";
 import { instrumentLangChain, isLangChainCoreVersionSupported } from "./langchain.js";
+import { instrumentMcp } from "./mcp.js";
+import { instrumentGoogleAdk } from "./googleAdk.js";
+import { instrumentMistralMcp } from "./mistral.js";
 import { instrumentFetch } from "./fetch.js";
 
 const require = createRequire(import.meta.url);
@@ -28,8 +31,13 @@ export async function instrument(): Promise<void> {
   // makes its provider calls over fetch, and none of them propagate our
   // trace context on their own - see fetch.ts.
   instrumentFetch();
-  await tryInstrumentLangChain();
-  await primeGuardrailRules();
+  await Promise.all([
+    instrumentMcp(),
+    tryInstrumentLangChain(),
+    instrumentGoogleAdk(),
+    instrumentMistralMcp(),
+    primeGuardrailRules(),
+  ]);
 }
 
 /** Loads the application's guardrail rules once at startup so the first

@@ -1,6 +1,7 @@
 import { ExportResultCode, hrTimeToMilliseconds, type ExportResult } from "@opentelemetry/core";
 import type { ReadableSpan, SpanExporter } from "@opentelemetry/sdk-trace-base";
 import { internalSignal } from "../internal/lifecycle.js";
+import { log } from "../internal/log.js";
 
 function toWireSpan(span: ReadableSpan) {
   return {
@@ -47,14 +48,18 @@ export class GatewayExporter implements SpanExporter {
   }
 
   private async trySend(spans: ReadableSpan[]): Promise<void> {
+    const endpoint = `${this.gatewayUrl}${SPAN_INGEST_PATH}`;
     try {
-      await fetch(`${this.gatewayUrl}${SPAN_INGEST_PATH}`, {
+      log("exporting %d span(s) to %s", spans.length, endpoint);
+      const response = await fetch(endpoint, {
         method: "POST",
         headers: { "content-type": "application/json", "X-Gateway-Key": this.gatewayKey },
         body: JSON.stringify(spans.map(toWireSpan)),
         signal: internalSignal,
       });
-    } catch {
+      log("span export to %s completed with HTTP %d", endpoint, response.status);
+    } catch (error) {
+      log("span export to %s failed: %s", endpoint, error instanceof Error ? error.message : String(error));
       // No real endpoint yet, and even once there is one, an export failure
       // must never affect the caller's real request - see class doc above.
     }

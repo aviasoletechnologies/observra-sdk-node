@@ -59,6 +59,20 @@ Works the same for `groq-sdk`, `@anthropic-ai/sdk`, `@google/genai`,
 Google ADK, …) — they all issue their calls over `fetch`, which is what
 `instrument()` hooks.
 
+### Tool and MCP calls
+
+After `await observra.instrument()`, Observra records direct official MCP
+`Client.callTool()` and task-stream calls, LangChain tools, and every exported
+Google ADK `BaseTool` subclass. Gemini and Anthropic MCP helpers route through
+that official client; Mistral MCP connector calls are traced directly. For a
+custom function-call handler, wrap its real work:
+
+```ts
+const weather = await observra.traceTool("weather", { city: "Mumbai" }, () => lookupWeather("Mumbai"));
+```
+
+Install `@modelcontextprotocol/sdk` in applications that make direct MCP calls.
+
 For TokenRouter, keep its normal OpenAI-compatible endpoint and key; `instrument()`
 rewrites it to the Observra gateway automatically:
 
